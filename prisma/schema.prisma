@@ -1,0 +1,156 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Service {
+  id              String            @id
+  name            String
+  createdAt       DateTime          @default(now())
+  allocationState AllocationState?
+  leads           Lead[]
+  providers       ProviderService[]
+}
+
+model Provider {
+  id           String                 @id
+  name         String
+  active       Boolean                @default(true)
+  monthlyQuota Int                    @default(10)
+  createdAt    DateTime               @default(now())
+  assignments  LeadAssignment[]
+  payments     Payment[]
+  quotas       ProviderMonthlyQuota[]
+  services     ProviderService[]
+  subscription Subscription?
+}
+
+model ProviderService {
+  providerId String
+  serviceId  String
+  provider   Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  service    Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([providerId, serviceId])
+}
+
+model Lead {
+  id            String           @id @default(uuid())
+  customerName  String
+  mobile        String
+  city          String
+  serviceId     String
+  description   String
+  status        LeadStatus       @default(PENDING_ALLOCATION)
+  pendingReason String?
+  createdAt     DateTime         @default(now())
+  service       Service          @relation(fields: [serviceId], references: [id])
+  assignments   LeadAssignment[]
+
+  @@unique([mobile, serviceId])
+  @@index([createdAt])
+  @@index([status])
+}
+
+model LeadAssignment {
+  id           String        @id @default(uuid())
+  leadId       String
+  providerId   String
+  monthKey     String
+  createdAt    DateTime      @default(now())
+  lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  provider     Provider      @relation(fields: [providerId], references: [id])
+  notification Notification?
+
+  @@unique([leadId, providerId])
+  @@index([providerId, monthKey])
+}
+
+model ProviderMonthlyQuota {
+  providerId    String
+  monthKey      String
+  quota         Int      @default(10)
+  assignedCount Int      @default(0)
+  provider      Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@id([providerId, monthKey])
+}
+
+model AllocationState {
+  serviceId     String  @id
+  rotationIndex Int     @default(0)
+  service       Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+}
+
+model Subscription {
+  id          String             @id @default(uuid())
+  providerId  String             @unique
+  status      SubscriptionStatus @default(INACTIVE)
+  activeFrom  DateTime?
+  activeUntil DateTime?
+  updatedAt   DateTime           @updatedAt
+  createdAt   DateTime           @default(now())
+  provider    Provider           @relation(fields: [providerId], references: [id])
+}
+
+model Payment {
+  id                String         @id @default(uuid())
+  providerId        String
+  amount            Decimal        @db.Decimal(10, 2)
+  currency          String         @default("INR")
+  status            PaymentStatus  @default(PENDING)
+  externalReference String?        @unique
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  provider          Provider       @relation(fields: [providerId], references: [id])
+  events            PaymentEvent[]
+}
+
+model PaymentEvent {
+  id          String   @id @default(uuid())
+  eventId     String   @unique
+  paymentId   String?
+  eventType   String
+  payload     Json
+  processedAt DateTime @default(now())
+  payment     Payment? @relation(fields: [paymentId], references: [id])
+}
+
+model Notification {
+  id           String             @id @default(uuid())
+  assignmentId String             @unique
+  status       NotificationStatus @default(PENDING)
+  attempts     Int                @default(0)
+  lastError    String?
+  sentAt       DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  assignment   LeadAssignment     @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+}
+
+enum LeadStatus {
+  PENDING_ALLOCATION
+  ALLOCATED
+}
+
+enum SubscriptionStatus {
+  INACTIVE
+  PENDING
+  ACTIVE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
